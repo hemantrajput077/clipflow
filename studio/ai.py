@@ -29,6 +29,7 @@ PROVIDERS = {
     "groq": ("Groq", "https://api.groq.com/openai/v1", "openai", "https://console.groq.com/keys", "llama-3.3-70b-versatile"),
     "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1", "openai", "https://openrouter.ai/keys", "google/gemini-2.5-flash"),
     "anthropic": ("Claude", "https://api.anthropic.com/v1", "anthropic", "https://console.anthropic.com", ""),
+    "foundry": ("Azure AI Foundry (Claude)", "", "foundry", "https://ai.azure.com", "claude-sonnet-4-5"),
     "ollama": ("Ollama (on this machine)", "http://127.0.0.1:11434/v1", "openai", "https://ollama.com", "llama3.1"),
     "custom": ("Custom (OpenAI-compatible)", "", "openai", "", ""),
 }
@@ -215,7 +216,7 @@ def explain(e) -> str:
     if "429" in text or "quota" in low or "rate limit" in low or "exhausted" in low:
         return f"{label()} says the key has hit its limit or has no credit left. Check the account with {label()}, or try again later."
     if "connect" in low or "timed out" in low or "timeout" in low or "getaddrinfo" in low or "refused" in low or "nodename" in low or "servname" in low or "nameresolutionerror" in low or "name resolution" in low:
-        return f"PeakCut couldn't reach {label()}. Check the internet connection" + (" and that Ollama is running." if provider() == "ollama" else ".")
+        return f"ClipFlow couldn't reach {label()}. Check the internet connection" + (" and that Ollama is running." if provider() == "ollama" else ".")
     return ""
 
 
@@ -330,7 +331,7 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None):
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
     answer must not stop the recording."""
     how = PROVIDERS[provider()][2]
-    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout)
+    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic, "foundry": _foundry}[how](model, prompt, schema, timeout)
 
 
 def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, int, int]:
@@ -357,12 +358,14 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
         u = data.get("usageMetadata", {})
         sent = int(u.get("promptTokenCount") or 0)
         return text, sent, max(0, int(u.get("totalTokenCount") or 0) - sent)
-    if how == "anthropic":
+    if how in ("anthropic", "foundry"):
         body = {"model": model, "max_tokens": 300, "messages": [{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}},
             {"type": "text", "text": prompt}]}]}
-        r = httpx.post(f"{base_url()}/messages", json=body, timeout=timeout or 120,
-                       headers={"x-api-key": key(), "anthropic-version": "2023-06-01"})
+        url_path = "/v1/messages" if how == "foundry" else "/messages"
+        headers = ({"Authorization": f"Bearer {key()}"} if how == "foundry" else {"x-api-key": key()})
+        headers["anthropic-version"] = "2023-06-01"
+        r = httpx.post(f"{base_url()}{url_path}", json=body, timeout=timeout or 120, headers=headers)
         if r.status_code != 200:
             _fail(r, model)
         data = r.json()
@@ -481,6 +484,19 @@ def _anthropic(model, prompt, schema, timeout=None):
     body = {"model": model, "max_tokens": 8192, "messages": [{"role": "user", "content": _wrapped(prompt, schema)}]}
     r = httpx.post(f"{base_url()}/messages", json=body, timeout=timeout or 180,
                    headers={"x-api-key": key(), "anthropic-version": "2023-06-01"})
+    if r.status_code != 200:
+        _fail(r, model)
+    data = r.json()
+    text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    u = data.get("usage") or {}
+    return _parse(text), int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
+
+
+def _foundry(model, prompt, schema, timeout=None):
+    # Azure AI Foundry uses Authorization: Bearer (not x-api-key) and /v1/messages path
+    body = {"model": model, "max_tokens": 8192, "messages": [{"role": "user", "content": _wrapped(prompt, schema)}]}
+    r = httpx.post(f"{base_url()}/v1/messages", json=body, timeout=timeout or 180,
+                   headers={"Authorization": f"Bearer {key()}", "anthropic-version": "2023-06-01"})
     if r.status_code != 200:
         _fail(r, model)
     data = r.json()

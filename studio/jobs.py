@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, transcribe, usage
+from . import brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, music as music_lib, quality, render, roman, safe, transcribe, usage
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -194,7 +194,7 @@ def _put_in_place(tmp: Path, target: Path):
     """Move the freshly written job.json over the old one.
 
     Windows refuses this ("Access is denied") for a moment whenever anything else has the old file open: a virus
-    scanner, the search indexer, or another part of PeakCut reading it. A download saves many times a second, so it
+    scanner, the search indexer, or another part of ClipFlow reading it. A download saves many times a second, so it
     happens, and it used to stop the whole video. So it is tried again a few times, and if the file is still busy
     it is written in place; as a last resort this save is skipped, because the next one carries the same news."""
     for i in range(8):
@@ -392,6 +392,18 @@ def request_render(jid, cid, changes: dict):
             new[k] = str(changes[k])[:{"hook": 60, "title": 100, "description": 2000}.get(k, 20)]
     if "hashtags" in changes:
         new["hashtags"] = clean_hashtags(changes["hashtags"])
+    if "music_path" in changes:
+        ref = str(changes["music_path"]).strip() if changes["music_path"] else ""
+        if ref:
+            resolved = music_lib.resolve(ref)
+            new["music_path"] = str(resolved) if resolved else new.get("music_path")
+        else:
+            new["music_path"] = None
+    if "music_volume" in changes:
+        v = float(changes["music_volume"])
+        if v > 1.0:
+            v = v / 100.0
+        new["music_volume"] = max(0.0, min(1.0, v))
     if new.get("style") not in render.STYLES:
         new["style"] = DEFAULTS["style"]
     if new.get("layout") not in render.LAYOUTS:
@@ -870,6 +882,10 @@ def _run_job(job):
                 face = _facecam(job)
             if face:
                 c["facecam"] = face
+            track = music_lib.pick(c.get("category", "other"))
+            if track:
+                c["music_path"] = str(track)
+                c["music_volume"] = 0.25
             job["clips"].append(c)
             futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
         job["ai"] = {"model": model, "tokens": tokens, "note": "", "log": notes[-5:]}
