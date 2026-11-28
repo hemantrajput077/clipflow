@@ -10,11 +10,11 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-proxy}
-      - traefik.http.routers.peakcut.rule=Host(`${PEAKCUT_DOMAIN}`)
-      - traefik.http.routers.peakcut.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.peakcut.tls=true
-      - traefik.http.routers.peakcut.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
-      - traefik.http.services.peakcut.loadbalancer.server.port=8765
+      - traefik.http.routers.clipflow.rule=Host(`${CLIPFLOW_DOMAIN}`)
+      - traefik.http.routers.clipflow.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.clipflow.tls=true
+      - traefik.http.routers.clipflow.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.clipflow.loadbalancer.server.port=8765
 
 networks:
   proxy:
